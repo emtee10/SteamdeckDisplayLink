@@ -49,7 +49,26 @@ if ! KERNEL_PACKAGE_INFO="$(pacman -Q "$KERNEL_PKG" 2>/dev/null)"; then
     exit 1
 fi
 
+KERNEL_PACKAGE_VERSION="${KERNEL_PACKAGE_INFO#"$KERNEL_PKG "}"
+KERNEL_HEADERS_PKG="${KERNEL_PKG}-headers"
+KERNEL_MODULES_DIR="/usr/lib/modules/$KERNEL_RELEASE"
+if [[ ! -d "$KERNEL_MODULES_DIR" || ! -f "$KERNEL_MODULES_DIR/modules.builtin" ]]; then
+    echo "The module tree for running kernel '$KERNEL_RELEASE' was not found." >&2
+    exit 1
+fi
+
+if ! KERNEL_MODULES_OWNER_INFO="$(pacman -Qo "$KERNEL_MODULES_DIR/modules.builtin" 2>/dev/null)"; then
+    echo "Could not determine which package owns the running kernel's module tree." >&2
+    exit 1
+fi
+if [[ "$KERNEL_MODULES_OWNER_INFO" != *" is owned by $KERNEL_PKG "* ]]; then
+    echo "Running kernel module tree is not owned by expected package '$KERNEL_PKG':" >&2
+    echo "$KERNEL_MODULES_OWNER_INFO" >&2
+    exit 1
+fi
+
 echo "Verified expected kernel package: $KERNEL_PACKAGE_INFO"
+echo "Verified running kernel module tree: $KERNEL_MODULES_OWNER_INFO"
 
 WORKDIR="$HOME/DisplayLink-install"
 if [[ -e "$WORKDIR" || -L "$WORKDIR" ]]; then
@@ -196,7 +215,7 @@ echo "Using existing package databases; no refresh will be performed."
 # The base-devel group is expanded so missing members can be listed and checked individually.
 BUILD_PACKAGES=(
     git
-    "${KERNEL_PKG}-headers"
+    "$KERNEL_HEADERS_PKG"
     dkms
     libdrm
     pybind11
@@ -247,6 +266,34 @@ if ((${#MISSING_BUILD_PACKAGES[@]} > 0)); then
     exit 1
 fi
 echo "Verified: required build packages are installed."
+
+# Verify installed kernel headers match both the installed kernel package and running kernel.
+if ! KERNEL_HEADERS_PACKAGE_INFO="$(pacman -Q "$KERNEL_HEADERS_PKG" 2>/dev/null)"; then
+    echo "Matching kernel headers package '$KERNEL_HEADERS_PKG' is not installed." >&2
+    exit 1
+fi
+KERNEL_HEADERS_VERSION="${KERNEL_HEADERS_PACKAGE_INFO#"$KERNEL_HEADERS_PKG "}"
+if [[ "$KERNEL_HEADERS_VERSION" != "$KERNEL_PACKAGE_VERSION" ]]; then
+    echo "Kernel package and headers versions do not match:" >&2
+    echo "  $KERNEL_PACKAGE_INFO" >&2
+    echo "  $KERNEL_HEADERS_PACKAGE_INFO" >&2
+    exit 1
+fi
+
+KERNEL_BUILD_DIR="$KERNEL_MODULES_DIR/build"
+if [[ ! -f "$KERNEL_BUILD_DIR/Makefile" ]]; then
+    echo "Kernel headers build tree is missing for running kernel '$KERNEL_RELEASE'." >&2
+    exit 1
+fi
+if ! HEADERS_KERNEL_RELEASE="$(make -s -C "$KERNEL_BUILD_DIR" kernelrelease)"; then
+    echo "Could not determine the kernel release targeted by the installed headers." >&2
+    exit 1
+fi
+if [[ "$HEADERS_KERNEL_RELEASE" != "$KERNEL_RELEASE" ]]; then
+    echo "Installed headers target '$HEADERS_KERNEL_RELEASE', not running kernel '$KERNEL_RELEASE'." >&2
+    exit 1
+fi
+echo "Verified matching kernel headers: $KERNEL_HEADERS_PACKAGE_INFO ($HEADERS_KERNEL_RELEASE)"
 
 # Use the matching kernel package for the already-verified running Neptune kernel.
 echo "Using kernel package: $KERNEL_PKG"
