@@ -256,7 +256,7 @@ fi
 # Install approved build dependencies and matching kernel headers.
 if [[ "$INSTALL_BUILD_PACKAGES" == "true" ]]; then
     echo "=== Installing approved build packages ==="
-    sudo pacman -S --needed --noconfirm "${MISSING_BUILD_PACKAGES[@]}"
+    sudo pacman -S --needed "${MISSING_BUILD_PACKAGES[@]}"
 fi
 
 check_build_packages
