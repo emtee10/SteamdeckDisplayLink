@@ -174,41 +174,22 @@ else
     sudo pacman-key --populate holo
 fi
 
-# Refresh package databases only if the current databases cannot provide the required group.
+# Use existing package databases; do not refresh them independently of a system upgrade.
 echo "=== Checking package databases ==="
-REFRESH_PACKAGE_DATABASE=false
 if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
     echo "Unable to read the base-devel group from the current package databases." >&2
-    REFRESH_PACKAGE_DATABASE=true
-elif [[ -z "$BASE_DEVEL_GROUP" ]]; then
+    echo "The installer will not run pacman -Sy because refreshing databases alone can cause a partial upgrade." >&2
+    echo "Update SteamOS through its supported system updater, then rerun this installer." >&2
+    exit 1
+fi
+
+if [[ -z "$BASE_DEVEL_GROUP" ]]; then
     echo "The base-devel group was not found in the current package databases." >&2
-    REFRESH_PACKAGE_DATABASE=true
-else
-    echo "Package databases are usable; no refresh is needed."
+    echo "The installer will not refresh package databases independently of a full system upgrade." >&2
+    echo "Update SteamOS through its supported system updater, then rerun this installer." >&2
+    exit 1
 fi
-
-if [[ "$REFRESH_PACKAGE_DATABASE" == "true" ]]; then
-    if ! read -r -p "Refresh the package databases? Type Y to approve: " DATABASE_CONFIRM </dev/tty; then
-        echo "Could not read package-database refresh approval." >&2
-        exit 1
-    fi
-    if [[ "$DATABASE_CONFIRM" != "Y" ]]; then
-        echo "Package-database refresh was not approved; exiting." >&2
-        exit 1
-    fi
-
-    echo "=== Updating package database ==="
-    sudo pacman -Sy --noconfirm
-
-    if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
-        echo "Unable to read the base-devel group after refreshing package databases." >&2
-        exit 1
-    fi
-    if [[ -z "$BASE_DEVEL_GROUP" ]]; then
-        echo "The base-devel group was not found after refreshing package databases." >&2
-        exit 1
-    fi
-fi
+echo "Using existing package databases; no refresh will be performed."
 
 # Check build tools and dependencies declared by the AUR package recipes.
 # makepkg can resolve the recipe dependencies itself, but ask once here before installing any missing packages.
