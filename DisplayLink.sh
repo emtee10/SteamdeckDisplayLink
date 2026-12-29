@@ -219,10 +219,6 @@ if ((${#MISSING_BUILD_PACKAGES[@]} > 0)); then
 fi
 echo "Verified: required build packages are installed."
 
-# Install Plymouth
-echo "=== Installing Plymouth ==="
-sudo pacman -S --needed --noconfirm plymouth
-
 # Use the matching kernel package for the already-verified running Neptune kernel.
 echo "Using kernel package: $KERNEL_PKG"
 
