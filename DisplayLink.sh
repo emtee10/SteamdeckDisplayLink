@@ -443,6 +443,46 @@ cd "$WORKDIR"
 
 git clone https://aur.archlinux.org/displaylink.git
 cd displaylink
+
+if [[ ! -f PKGBUILD || -L PKGBUILD ]]; then
+    echo "The cloned DisplayLink AUR recipe does not contain a regular PKGBUILD file." >&2
+    exit 1
+fi
+
+echo "=== DisplayLink AUR recipe fields ==="
+if ! grep -nE '^[[:space:]]*(pkgname|pkgver|pkgrel|url|source(_[[:alnum:]_]+)?|depends(_[[:alnum:]_]+)?|makedepends(_[[:alnum:]_]+)?|optdepends(_[[:alnum:]_]+)?|install)[[:space:]]*=' PKGBUILD; then
+    echo "Could not find the package version, source, and dependency fields in PKGBUILD." >&2
+    exit 1
+fi
+
+echo
+echo "=== Full DisplayLink PKGBUILD ==="
+cat -v -- PKGBUILD
+
+mapfile -d '' -t DISPLAYLINK_INSTALL_SCRIPTS < <(find . -maxdepth 1 -type f -name '*.install' -print0)
+if ((${#DISPLAYLINK_INSTALL_SCRIPTS[@]} == 0)); then
+    echo "No separate .install script was found in the AUR recipe."
+else
+    for install_script in "${DISPLAYLINK_INSTALL_SCRIPTS[@]}"; do
+        printf '\n=== %q ===\n' "$install_script"
+        cat -v -- "$install_script"
+    done
+fi
+
+echo
+echo "Review the recipe's package(), dependencies, and install hooks for systemd, udev, graphics, or other system changes."
+echo "AUR recipe: https://aur.archlinux.org/packages/displaylink"
+echo "Official DisplayLink downloads: https://www.synaptics.com/products/displaylink-graphics/downloads"
+echo "If you cannot confirm the recipe is appropriate for SteamOS, do not proceed."
+if ! read -r -p "Type Y after reviewing the DisplayLink recipe: " DISPLAYLINK_REVIEW_CONFIRM </dev/tty; then
+    echo "Could not read DisplayLink recipe review confirmation." >&2
+    exit 1
+fi
+if [[ "$DISPLAYLINK_REVIEW_CONFIRM" != "Y" ]]; then
+    echo "DisplayLink recipe review was not confirmed; exiting." >&2
+    exit 1
+fi
+
 makepkg -si
 
 # Confirm the earlier EVDI and DisplayLink installation steps before starting the service.
