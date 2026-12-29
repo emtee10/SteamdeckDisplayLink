@@ -29,6 +29,13 @@ fi
 KERNEL_RELEASE="$(uname -r)"
 echo "Running kernel: $KERNEL_RELEASE"
 
+if [[ "$KERNEL_RELEASE" =~ ^([0-9]+\.[0-9]+)\. ]]; then
+    KERNEL_VERSION="${BASH_REMATCH[1]}"
+else
+    echo "Could not determine the Linux major.minor version from the running kernel." >&2
+    exit 1
+fi
+
 if [[ "$KERNEL_RELEASE" =~ -neptune-([0-9]+)- ]]; then
     KERNEL_VARIANT="${BASH_REMATCH[1]}"
 else
@@ -273,16 +280,60 @@ echo "Build files will be kept in: $WORKDIR"
 # Build and install EVDI DKMS
 echo "=== Building and installing EVDI DKMS ==="
 cd "$WORKDIR"
-
-# evdi-dkms provides the evdi dependency and supports Linux kernel 6.18.
 git clone https://aur.archlinux.org/evdi-dkms.git
 cd evdi-dkms
-makepkg -si --noconfirm
+
+if [[ ! -f PKGBUILD || -L PKGBUILD ]]; then
+    echo "The cloned AUR recipe does not contain a regular PKGBUILD file." >&2
+    exit 1
+fi
+
+echo "=== EVDI compatibility check ==="
+echo "Running kernel: $KERNEL_RELEASE"
+echo "Linux kernel version: $KERNEL_VERSION (SteamOS Neptune variant $KERNEL_VARIANT)"
+echo "AUR recipe version and upstream source:"
+if ! grep -nE '^[[:space:]]*(pkgname|pkgver|source(_[[:alnum:]_]+)?)[[:space:]]*=' PKGBUILD; then
+    echo "Could not find the package version/source fields in PKGBUILD." >&2
+    exit 1
+fi
+echo
+echo "Check these upstream references before continuing:"
+echo "  EVDI release notes: https://github.com/DisplayLink/evdi/releases"
+echo "  EVDI kernel module documentation: https://github.com/DisplayLink/evdi/blob/main/module/README.md"
+echo "Look for explicit support for Linux $KERNEL_VERSION and, ideally, SteamOS/Neptune or this exact kernel."
+echo "A generic Linux $KERNEL_VERSION mention is not confirmation for this SteamOS kernel variant."
+echo "If the sources do not confirm compatibility, do not proceed."
+if ! read -r -p "Type Y only if you found compatibility information you trust: " EVDI_REVIEW_CONFIRM </dev/tty; then
+    echo "Could not read AUR recipe review confirmation." >&2
+    exit 1
+fi
+if [[ "$EVDI_REVIEW_CONFIRM" != "Y" ]]; then
+    echo "AUR recipe review was not confirmed; exiting." >&2
+    exit 1
+fi
+
+makepkg -si
 
 # Build EVDI for the running kernel
 echo "=== Building EVDI for the running kernel ==="
 sudo dkms autoinstall -k "$KERNEL_RELEASE"
 sudo depmod -a "$KERNEL_RELEASE"
+
+if ! DKMS_STATUS="$(dkms status)"; then
+    echo "Could not read DKMS status after building EVDI." >&2
+    exit 1
+fi
+printf '%s\n' "$DKMS_STATUS"
+if ! printf '%s\n' "$DKMS_STATUS" |
+    awk -v kernel="$KERNEL_RELEASE" '$1 ~ /^evdi\// && index($0, ", " kernel ",") && $0 ~ /: installed$/ { found=1 } END { exit !found }'; then
+    echo "EVDI is not reported as installed for kernel $KERNEL_RELEASE." >&2
+    exit 1
+fi
+
+if ! modinfo -k "$KERNEL_RELEASE" evdi >/dev/null; then
+    echo "EVDI module metadata is unavailable for kernel $KERNEL_RELEASE." >&2
+    exit 1
+fi
 
 # Load and verify EVDI
 echo "=== Loading EVDI ==="
