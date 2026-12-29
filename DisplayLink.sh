@@ -126,9 +126,41 @@ else
     sudo pacman-key --populate holo
 fi
 
-# Refresh package databases
-echo "=== Updating package database ==="
-sudo pacman -Sy --noconfirm
+# Refresh package databases only if the current databases cannot provide the required group.
+echo "=== Checking package databases ==="
+REFRESH_PACKAGE_DATABASE=false
+if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
+    echo "Unable to read the base-devel group from the current package databases." >&2
+    REFRESH_PACKAGE_DATABASE=true
+elif [[ -z "$BASE_DEVEL_GROUP" ]]; then
+    echo "The base-devel group was not found in the current package databases." >&2
+    REFRESH_PACKAGE_DATABASE=true
+else
+    echo "Package databases are usable; no refresh is needed."
+fi
+
+if [[ "$REFRESH_PACKAGE_DATABASE" == "true" ]]; then
+    if ! read -r -p "Refresh the package databases? Type Y to approve: " DATABASE_CONFIRM </dev/tty; then
+        echo "Could not read package-database refresh approval." >&2
+        exit 1
+    fi
+    if [[ "$DATABASE_CONFIRM" != "Y" ]]; then
+        echo "Package-database refresh was not approved; exiting." >&2
+        exit 1
+    fi
+
+    echo "=== Updating package database ==="
+    sudo pacman -Sy --noconfirm
+
+    if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
+        echo "Unable to read the base-devel group after refreshing package databases." >&2
+        exit 1
+    fi
+    if [[ -z "$BASE_DEVEL_GROUP" ]]; then
+        echo "The base-devel group was not found after refreshing package databases." >&2
+        exit 1
+    fi
+fi
 
 # Check build tools and dependencies declared by the AUR package recipes.
 # makepkg can resolve the recipe dependencies itself, but ask once here before installing any missing packages.
@@ -143,16 +175,6 @@ BUILD_PACKAGES=(
     libusb
     wget
 )
-
-if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
-    echo "Unable to read the base-devel group from Pacman's package databases." >&2
-    exit 1
-fi
-
-if [[ -z "$BASE_DEVEL_GROUP" ]]; then
-    echo "The base-devel group was not found in Pacman's package databases." >&2
-    exit 1
-fi
 
 mapfile -t BASE_DEVEL_PACKAGES <<< "$BASE_DEVEL_GROUP"
 
