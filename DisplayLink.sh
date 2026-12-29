@@ -417,14 +417,56 @@ git clone https://aur.archlinux.org/displaylink.git
 cd displaylink
 makepkg -si
 
-# Enable and start DisplayLink service
-echo "=== Enabling DisplayLink service ==="
-sudo systemctl enable --now displaylink.service
+# Confirm the earlier EVDI and DisplayLink installation steps before starting the service.
+echo "=== Verifying DisplayLink startup prerequisites ==="
+if [[ ! -d /sys/module/evdi ]]; then
+    echo "EVDI is not loaded; refusing to start DisplayLink." >&2
+    exit 1
+fi
+
+if ! DISPLAYLINK_PACKAGE_INFO="$(pacman -Q displaylink 2>/dev/null)"; then
+    echo "The DisplayLink package is not installed; refusing to start its service." >&2
+    exit 1
+fi
+
+echo "Verified: EVDI is loaded."
+echo "Verified: $DISPLAYLINK_PACKAGE_INFO"
+echo "Starting the service will not enable automatic startup at boot."
+if ! read -r -p "Type Y to start the DisplayLink service now: " SERVICE_START_CONFIRM </dev/tty; then
+    echo "Could not read service-start confirmation." >&2
+    exit 1
+fi
+if [[ "$SERVICE_START_CONFIRM" != "Y" ]]; then
+    echo "DisplayLink service was not started; the package remains installed." >&2
+    exit 1
+fi
+
+echo "=== Starting DisplayLink service ==="
+sudo systemctl start displaylink.service
 
 # Verify service operation
 if ! systemctl is-active --quiet displaylink.service; then
     systemctl status displaylink.service --no-pager -l || true
     exit 1
+fi
+
+echo "DisplayLink service is active."
+if ! read -r -p "Enable DisplayLink to start automatically at boot? Type Y to enable: " AUTOSTART_CONFIRM </dev/tty; then
+    echo "Could not read automatic-startup confirmation." >&2
+    exit 1
+fi
+if [[ "$AUTOSTART_CONFIRM" == "Y" ]]; then
+    if ! sudo systemctl enable displaylink.service; then
+        echo "Could not enable DisplayLink automatic startup." >&2
+        exit 1
+    fi
+    if ! systemctl is-enabled --quiet displaylink.service; then
+        echo "DisplayLink automatic startup verification failed." >&2
+        exit 1
+    fi
+    echo "DisplayLink will start automatically at boot."
+else
+    echo "Automatic-startup setting left unchanged. Use command sudo systemctl enable displaylink.service to enable it later if desired."
 fi
 
 # Restore SteamOS read-only protection
