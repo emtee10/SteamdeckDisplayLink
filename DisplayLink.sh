@@ -50,6 +50,41 @@ if [[ -e "$WORKDIR" || -L "$WORKDIR" ]]; then
     exit 1
 fi
 
+# Stop before making changes if a conflicting DisplayLink/EVDI installation exists.
+echo "=== Checking for existing DisplayLink/EVDI installations ==="
+CONFLICTING_INSTALLATIONS=()
+for package in displaylink evdi evdi-dkms; do
+    if PACKAGE_INFO="$(pacman -Q "$package" 2>/dev/null)"; then
+        CONFLICTING_INSTALLATIONS+=("$PACKAGE_INFO")
+    fi
+done
+
+EVDI_LIBRARY="/usr/lib/libevdi.so.1"
+if [[ -e "$EVDI_LIBRARY" || -L "$EVDI_LIBRARY" ]]; then
+    if EVDI_LIBRARY_OWNER="$(pacman -Qo "$EVDI_LIBRARY" 2>/dev/null)"; then
+        CONFLICTING_INSTALLATIONS+=("$EVDI_LIBRARY ($EVDI_LIBRARY_OWNER)")
+    else
+        CONFLICTING_INSTALLATIONS+=("$EVDI_LIBRARY (unowned)")
+    fi
+fi
+
+if [[ -d /var/lib/dkms/evdi ]]; then
+    CONFLICTING_INSTALLATIONS+=("/var/lib/dkms/evdi (DKMS state)")
+fi
+if [[ -d /sys/module/evdi ]]; then
+    CONFLICTING_INSTALLATIONS+=("loaded EVDI kernel module")
+fi
+if systemctl is-active --quiet displaylink.service; then
+    CONFLICTING_INSTALLATIONS+=("active displaylink.service")
+fi
+
+if ((${#CONFLICTING_INSTALLATIONS[@]} > 0)); then
+    echo "Conflicting installations were found:" >&2
+    printf '  %s\n' "${CONFLICTING_INSTALLATIONS[@]}" >&2
+    echo "Resolve these conflicts manually before running this installer." >&2
+    exit 1
+fi
+
 # Obtain permission to disable SteamOS read-only protections
 echo "WARNING: This script will disable SteamOS read-only mode."
 echo "This modifies the base operating system and may be overwritten by SteamOS updates."
@@ -234,34 +269,6 @@ if ! mkdir -- "$WORKDIR"; then
     exit 1
 fi
 echo "Build files will be kept in: $WORKDIR"
-
-# Remove conflicting installations
-echo "=== Removing conflicting old DisplayLink/EVDI packages ==="
-
-if pacman -Q displaylink >/dev/null 2>&1; then
-    echo "Removing old displaylink package..."
-    sudo pacman -R --noconfirm displaylink
-fi
-
-if pacman -Q evdi >/dev/null 2>&1; then
-    EVDI_PACKAGE="$(pacman -Qq evdi 2>/dev/null || true)"
-
-    if [[ "$EVDI_PACKAGE" == "evdi" ]] && pacman -R --print-format '%n' evdi >/dev/null 2>&1; then
-        echo "Removing old evdi package..."
-        sudo pacman -R --noconfirm evdi
-    else
-        # Preserve an unowned library left by an earlier DisplayLink installation.
-        EVDI_LIBRARY="/usr/lib/libevdi.so.1"
-
-        if [[ -e "$EVDI_LIBRARY" || -L "$EVDI_LIBRARY" ]]; then
-            if ! sudo pacman -Qo "$EVDI_LIBRARY" >/dev/null 2>&1; then
-                EVDI_BACKUP="${EVDI_LIBRARY}.displaylink-backup.$(date +%Y%m%d%H%M%S)"
-                echo "Preserving unowned EVDI library as: $EVDI_BACKUP"
-                sudo mv "$EVDI_LIBRARY" "$EVDI_BACKUP"
-            fi
-        fi
-    fi
-fi
 
 # Build and install EVDI DKMS
 echo "=== Building and installing EVDI DKMS ==="
