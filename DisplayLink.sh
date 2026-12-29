@@ -115,34 +115,79 @@ sudo pacman-key --populate holo
 echo "=== Updating package database ==="
 sudo pacman -Sy --noconfirm
 
+# Check build tools and dependencies declared by the AUR package recipes.
+# makepkg can resolve the recipe dependencies itself, but ask once here before installing any missing packages.
+# The base-devel group is expanded so missing members can be listed and checked individually.
+BUILD_PACKAGES=(
+    git
+    "${KERNEL_PKG}-headers"
+    dkms
+    libdrm
+    pybind11
+    python-setuptools
+    libusb
+    wget
+)
+
+if ! BASE_DEVEL_GROUP="$(pacman -Sgq base-devel)"; then
+    echo "Unable to read the base-devel group from Pacman's package databases." >&2
+    exit 1
+fi
+
+if [[ -z "$BASE_DEVEL_GROUP" ]]; then
+    echo "The base-devel group was not found in Pacman's package databases." >&2
+    exit 1
+fi
+
+mapfile -t BASE_DEVEL_PACKAGES <<< "$BASE_DEVEL_GROUP"
+
+check_build_packages() {
+    MISSING_BUILD_PACKAGES=()
+    local package
+
+    for package in "${BASE_DEVEL_PACKAGES[@]}" "${BUILD_PACKAGES[@]}"; do
+        if ! pacman -Q "$package" >/dev/null 2>&1; then
+            MISSING_BUILD_PACKAGES+=("$package")
+        fi
+    done
+}
+
+check_build_packages
+INSTALL_BUILD_PACKAGES=false
+if ((${#MISSING_BUILD_PACKAGES[@]} > 0)); then
+    echo "The following build packages are missing:"
+    printf '  %s\n' "${MISSING_BUILD_PACKAGES[@]}"
+    if ! read -r -p "Install these packages? Type Y to approve: " INSTALL_CONFIRM </dev/tty; then
+        echo "Could not read package-installation approval." >&2
+        exit 1
+    fi
+    if [[ "$INSTALL_CONFIRM" != "Y" ]]; then
+        echo "Package installation was not approved; exiting." >&2
+        exit 1
+    fi
+    INSTALL_BUILD_PACKAGES=true
+fi
+
+# Install approved build dependencies and matching kernel headers.
+if [[ "$INSTALL_BUILD_PACKAGES" == "true" ]]; then
+    echo "=== Installing approved build packages ==="
+    sudo pacman -S --needed --noconfirm "${MISSING_BUILD_PACKAGES[@]}"
+fi
+
+check_build_packages
+if ((${#MISSING_BUILD_PACKAGES[@]} > 0)); then
+    echo "Build package verification failed; these packages are still missing:" >&2
+    printf '  %s\n' "${MISSING_BUILD_PACKAGES[@]}" >&2
+    exit 1
+fi
+echo "Verified: required build packages are installed."
+
 # Install Plymouth
 echo "=== Installing Plymouth ==="
 sudo pacman -S --needed --noconfirm plymouth
 
 # Use the matching kernel package for the already-verified running Neptune kernel.
 echo "Using kernel package: $KERNEL_PKG"
-
-# Install kernel and matching development headers
-echo "=== Installing kernel and matching headers ==="
-sudo pacman -S --needed --noconfirm \
-    "$KERNEL_PKG" \
-    "${KERNEL_PKG}-headers"
-
-# Install build dependencies
-echo "=== Installing build dependencies ==="
-sudo pacman -S --needed --noconfirm \
-    python \
-    python-setuptools \
-    linux-api-headers \
-    glibc \
-    pybind11 \
-    base-devel \
-    dkms \
-    libdrm \
-    libusb \
-    gawk \
-    grep \
-    git
 
 # Create temporary working directory
 WORKDIR="$(mktemp -d)"
