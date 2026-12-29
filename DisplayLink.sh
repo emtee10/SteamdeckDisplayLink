@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 
+# Interpreter setup
 set -Eeuo pipefail
 
+# Display setup banner
 echo "=== DisplayLink on SteamOS / Neptune Setup ==="
 echo
 
-# Verify we're running on SteamOS
+# Verify SteamOS environment
 if ! command -v steamos-readonly >/dev/null 2>&1; then
     echo "This does not appear to be SteamOS."
     exit 1
 fi
 
+# Obtain permission to disable SteamOS read-only protections
 echo "WARNING: This script will disable SteamOS read-only mode."
 echo "This modifies the base operating system and may be overwritten by SteamOS updates."
 echo
@@ -22,21 +25,25 @@ if [ "$CONFIRM" != "Y" ]; then
     exit 0
 fi
 
+# Disable SteamOS read-only protections
 echo "=== Disabling SteamOS read-only mode ==="
 sudo steamos-readonly disable
 
+# Initialize Pacman keys
 echo "=== Initializing pacman keys ==="
 sudo pacman-key --init
 sudo pacman-key --populate archlinux
 sudo pacman-key --populate holo
 
+# Refresh package databases
 echo "=== Updating package database ==="
 sudo pacman -Sy --noconfirm
 
-
+# Install Plymouth
 echo "=== Installing Plymouth ==="
 sudo pacman -S --needed --noconfirm plymouth
 
+# Detect kernel
 echo "=== Discovering current linux-neptune kernel ==="
 
 KERNEL_RELEASE="$(uname -r)"
@@ -52,11 +59,13 @@ KERNEL_PKG="linux-neptune-${KERNEL_VARIANT}"
 echo "Running kernel: $KERNEL_RELEASE"
 echo "Using kernel package: $KERNEL_PKG"
 
+# Install kernel and matching development headers
 echo "=== Installing kernel and matching headers ==="
 sudo pacman -S --needed --noconfirm \
     "$KERNEL_PKG" \
     "${KERNEL_PKG}-headers"
 
+# Install build dependencies
 echo "=== Installing build dependencies ==="
 sudo pacman -S --needed --noconfirm \
     python \
@@ -72,10 +81,11 @@ sudo pacman -S --needed --noconfirm \
     grep \
     git
 
+# Create temporary working directory
 WORKDIR="$(mktemp -d)"
 trap 'rm -rf "$WORKDIR"' EXIT
 
-
+# Remove conflicting installations
 echo "=== Removing conflicting old DisplayLink/EVDI packages ==="
 
 if pacman -Q displaylink >/dev/null 2>&1; then
@@ -103,8 +113,7 @@ if pacman -Q evdi >/dev/null 2>&1; then
     fi
 fi
 
-
-
+# Build and install EVDI DKMS
 echo "=== Building and installing EVDI DKMS ==="
 cd "$WORKDIR"
 
@@ -113,10 +122,12 @@ git clone https://aur.archlinux.org/evdi-dkms.git
 cd evdi-dkms
 makepkg -si --noconfirm
 
+# Build EVDI for the running kernel
 echo "=== Building EVDI for the running kernel ==="
 sudo dkms autoinstall -k "$KERNEL_RELEASE"
 sudo depmod -a "$KERNEL_RELEASE"
 
+# Load and verify EVDI
 echo "=== Loading EVDI ==="
 
 if ! sudo modprobe evdi; then
@@ -137,6 +148,7 @@ if ! lsmod | awk '$1 == "evdi" { found=1 } END { exit !found }'; then
     exit 1
 fi
 
+# Build and install the DisplayLink driver
 echo "=== Building and installing DisplayLink ==="
 cd "$WORKDIR"
 
@@ -146,14 +158,17 @@ git clone https://aur.archlinux.org/displaylink.git
 cd displaylink
 makepkg -si --noconfirm
 
+# Enable and start DisplayLink service
 echo "=== Enabling DisplayLink service ==="
 sudo systemctl enable --now displaylink.service
 
+# Verify service operation
 if ! systemctl is-active --quiet displaylink.service; then
     systemctl status displaylink.service --no-pager -l || true
     exit 1
 fi
 
+# Completion
 echo
 echo "=== Installation complete ==="
 echo "EVDI is loaded and the DisplayLink service is active."
