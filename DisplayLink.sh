@@ -7,7 +7,12 @@ set -Eeuo pipefail
 echo "=== DisplayLink on SteamOS / Neptune Setup ==="
 echo
 
-# Verify SteamOS environment
+# Conduct environment checks
+if (( EUID == 0 )); then
+    echo "Do not run this script as root; run it as a regular user with sudo access." >&2
+    exit 1
+fi
+
 if ! command -v steamos-readonly >/dev/null 2>&1; then
     echo "This does not appear to be SteamOS."
     exit 1
