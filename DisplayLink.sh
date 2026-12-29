@@ -413,11 +413,9 @@ fi
 echo "=== Building and installing DisplayLink ==="
 cd "$WORKDIR"
 
-sudo rm -rf /opt/displaylink
-
 git clone https://aur.archlinux.org/displaylink.git
 cd displaylink
-makepkg -si --noconfirm
+makepkg -si
 
 # Enable and start DisplayLink service
 echo "=== Enabling DisplayLink service ==="
