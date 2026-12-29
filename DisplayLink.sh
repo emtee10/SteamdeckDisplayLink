@@ -316,6 +316,17 @@ makepkg -si
 
 # Build EVDI for the running kernel
 echo "=== Building EVDI for the running kernel ==="
+if ! DKMS_STATUS_BEFORE="$(dkms status)"; then
+    echo "Could not read DKMS status before building EVDI." >&2
+    exit 1
+fi
+echo "DKMS status before build:"
+if [[ -n "$DKMS_STATUS_BEFORE" ]]; then
+    printf '%s\n' "$DKMS_STATUS_BEFORE"
+else
+    echo "No DKMS modules are currently registered."
+fi
+
 sudo dkms autoinstall -k "$KERNEL_RELEASE"
 sudo depmod -a "$KERNEL_RELEASE"
 
@@ -330,8 +341,35 @@ if ! printf '%s\n' "$DKMS_STATUS" |
     exit 1
 fi
 
-if ! modinfo -k "$KERNEL_RELEASE" evdi >/dev/null; then
+if ! MODINFO_VERSION="$(modinfo -F version -k "$KERNEL_RELEASE" evdi)" ||
+   ! MODINFO_VERMAGIC="$(modinfo -F vermagic -k "$KERNEL_RELEASE" evdi)" ||
+   ! MODINFO_DEPENDS="$(modinfo -F depends -k "$KERNEL_RELEASE" evdi)"; then
     echo "EVDI module metadata is unavailable for kernel $KERNEL_RELEASE." >&2
+    exit 1
+fi
+MODULE_KERNEL="${MODINFO_VERMAGIC%% *}"
+if [[ "$MODULE_KERNEL" != "$KERNEL_RELEASE" ]]; then
+    echo "EVDI module vermagic targets '$MODULE_KERNEL', not running kernel '$KERNEL_RELEASE'." >&2
+    exit 1
+fi
+
+echo "EVDI module version: ${MODINFO_VERSION:-not specified by module}"
+echo "EVDI module vermagic: $MODINFO_VERMAGIC"
+echo "EVDI module dependencies: ${MODINFO_DEPENDS:-none declared}"
+if ! MODPROBE_PLAN="$(sudo modprobe --dry-run --verbose evdi 2>&1)"; then
+    echo "Could not resolve EVDI module dependencies:" >&2
+    printf '%s\n' "$MODPROBE_PLAN" >&2
+    exit 1
+fi
+echo "Resolved EVDI load plan (dry run):"
+printf '%s\n' "$MODPROBE_PLAN"
+echo "Review the version and load plan, and confirm the vermagic matches the running kernel."
+if ! read -r -p "Type Y to load the EVDI kernel module: " EVDI_LOAD_CONFIRM </dev/tty; then
+    echo "Could not read EVDI load confirmation." >&2
+    exit 1
+fi
+if [[ "$EVDI_LOAD_CONFIRM" != "Y" ]]; then
+    echo "EVDI module was not loaded; exiting." >&2
     exit 1
 fi
 
@@ -353,6 +391,21 @@ fi
 echo "EVDI successfully loaded."
 if ! lsmod | awk '$1 == "evdi" { found=1 } END { exit !found }'; then
     echo "EVDI did not appear in the loaded kernel modules."
+    exit 1
+fi
+
+echo "Recent kernel messages after loading EVDI:"
+if ! sudo dmesg --ctime | tail -n 50; then
+    echo "Could not read the kernel log; review EVDI diagnostics before continuing." >&2
+fi
+
+echo "Review the kernel messages above for EVDI errors before installing DisplayLink."
+if ! read -r -p "Type Y to continue with DisplayLink installation: " DISPLAYLINK_INSTALL_CONFIRM </dev/tty; then
+    echo "Could not read DisplayLink installation confirmation." >&2
+    exit 1
+fi
+if [[ "$DISPLAYLINK_INSTALL_CONFIRM" != "Y" ]]; then
+    echo "DisplayLink installation was not approved; EVDI remains loaded." >&2
     exit 1
 fi
 
