@@ -105,11 +105,26 @@ verify_readonly() {
 
 trap restore_readonly EXIT
 
-# Initialize Pacman keys
-echo "=== Initializing pacman keys ==="
-sudo pacman-key --init
-sudo pacman-key --populate archlinux
-sudo pacman-key --populate holo
+# Initialize Pacman's keyring only if its trust database check fails and the user approves.
+echo "=== Checking pacman keyring ==="
+if sudo pacman-key --check-trustdb; then
+    echo "Pacman keyring check passed; no initialization is needed."
+else
+    echo "Pacman keyring check failed." >&2
+    if ! read -r -p "Initialize and populate pacman keys? Type Y to approve: " KEY_CONFIRM </dev/tty; then
+        echo "Could not read keyring-initialization approval." >&2
+        exit 1
+    fi
+    if [[ "$KEY_CONFIRM" != "Y" ]]; then
+        echo "Pacman keyring initialization was not approved; exiting." >&2
+        exit 1
+    fi
+
+    echo "=== Initializing pacman keys ==="
+    sudo pacman-key --init
+    sudo pacman-key --populate archlinux
+    sudo pacman-key --populate holo
+fi
 
 # Refresh package databases
 echo "=== Updating package database ==="
