@@ -23,6 +23,27 @@ if ! command -v pacman >/dev/null 2>&1; then
     exit 1
 fi
 
+# Expected-kernel policy: this installer targets SteamOS Neptune kernels.
+# The running release must contain a Neptune variant, and the matching
+# linux-neptune-<variant> package must already be installed.
+KERNEL_RELEASE="$(uname -r)"
+echo "Running kernel: $KERNEL_RELEASE"
+
+if [[ "$KERNEL_RELEASE" =~ -neptune-([0-9]+)- ]]; then
+    KERNEL_VARIANT="${BASH_REMATCH[1]}"
+else
+    echo "Unexpected kernel: this installer requires a SteamOS Neptune kernel." >&2
+    exit 1
+fi
+
+KERNEL_PKG="linux-neptune-${KERNEL_VARIANT}"
+if ! KERNEL_PACKAGE_INFO="$(pacman -Q "$KERNEL_PKG" 2>/dev/null)"; then
+    echo "Expected kernel package '$KERNEL_PKG' is not installed." >&2
+    exit 1
+fi
+
+echo "Verified expected kernel package: $KERNEL_PACKAGE_INFO"
+
 # Obtain permission to disable SteamOS read-only protections
 echo "WARNING: This script will disable SteamOS read-only mode."
 echo "This modifies the base operating system and may be overwritten by SteamOS updates."
@@ -98,20 +119,7 @@ sudo pacman -Sy --noconfirm
 echo "=== Installing Plymouth ==="
 sudo pacman -S --needed --noconfirm plymouth
 
-# Detect kernel
-echo "=== Discovering current linux-neptune kernel ==="
-
-KERNEL_RELEASE="$(uname -r)"
-KERNEL_VARIANT="$(sed -n 's/.*-neptune-\([0-9][0-9]*\)-.*/\1/p' <<< "$KERNEL_RELEASE")"
-
-if [[ -z "$KERNEL_VARIANT" ]]; then
-    echo "Unable to determine the Neptune kernel variant from: $KERNEL_RELEASE"
-    exit 1
-fi
-
-KERNEL_PKG="linux-neptune-${KERNEL_VARIANT}"
-
-echo "Running kernel: $KERNEL_RELEASE"
+# Use the matching kernel package for the already-verified running Neptune kernel.
 echo "Using kernel package: $KERNEL_PKG"
 
 # Install kernel and matching development headers
