@@ -44,6 +44,12 @@ fi
 
 echo "Verified expected kernel package: $KERNEL_PACKAGE_INFO"
 
+WORKDIR="$HOME/DisplayLink-install"
+if [[ -e "$WORKDIR" || -L "$WORKDIR" ]]; then
+    echo "Persistent working directory already exists; review it before rerunning: $WORKDIR" >&2
+    exit 1
+fi
+
 # Obtain permission to disable SteamOS read-only protections
 echo "WARNING: This script will disable SteamOS read-only mode."
 echo "This modifies the base operating system and may be overwritten by SteamOS updates."
@@ -222,9 +228,12 @@ echo "Verified: required build packages are installed."
 # Use the matching kernel package for the already-verified running Neptune kernel.
 echo "Using kernel package: $KERNEL_PKG"
 
-# Create temporary working directory
-WORKDIR="$(mktemp -d)"
-trap 'rm -rf "$WORKDIR"' EXIT
+# Create a persistent working directory so build files and logs remain available for troubleshooting.
+if ! mkdir -- "$WORKDIR"; then
+    echo "Could not create persistent working directory: $WORKDIR" >&2
+    exit 1
+fi
+echo "Build files will be kept in: $WORKDIR"
 
 # Remove conflicting installations
 echo "=== Removing conflicting old DisplayLink/EVDI packages ==="
@@ -323,3 +332,12 @@ echo "A reboot is recommended."
 echo
 
 dkms status | grep evdi || true
+
+if ! read -r -p "As a final cleanup step, delete $WORKDIR? Type Y to delete: " CLEANUP_CONFIRM </dev/tty; then
+    echo "Could not read cleanup confirmation; build files remain in $WORKDIR." >&2
+elif [[ "$CLEANUP_CONFIRM" == "Y" ]]; then
+    rm -rf -- "$WORKDIR"
+    echo "Removed build directory: $WORKDIR"
+else
+    echo "Cleanup skipped; build files remain in $WORKDIR."
+fi
