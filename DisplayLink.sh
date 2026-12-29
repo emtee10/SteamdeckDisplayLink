@@ -18,6 +18,11 @@ if ! command -v steamos-readonly >/dev/null 2>&1; then
     exit 1
 fi
 
+if ! command -v pacman >/dev/null 2>&1; then
+    echo "Pacman was not found; this does not appear to be a supported SteamOS environment." >&2
+    exit 1
+fi
+
 # Obtain permission to disable SteamOS read-only protections
 echo "WARNING: This script will disable SteamOS read-only mode."
 echo "This modifies the base operating system and may be overwritten by SteamOS updates."
