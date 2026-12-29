@@ -478,11 +478,49 @@ verify_readonly
 # Completion
 echo
 echo "=== Installation complete ==="
-echo "EVDI is loaded and the DisplayLink service is active."
-echo "A reboot is recommended."
-echo
+echo "EVDI module version: ${MODINFO_VERSION:-not specified by module}"
+echo "Running kernel: $KERNEL_RELEASE"
 
-dkms status | grep evdi || true
+if ! FINAL_DKMS_STATUS="$(dkms status)"; then
+    echo "Could not read final DKMS status." >&2
+    exit 1
+fi
+FINAL_EVDI_STATUS="$(printf '%s\n' "$FINAL_DKMS_STATUS" |
+    awk -v kernel="$KERNEL_RELEASE" '$1 ~ /^evdi\// && index($0, ", " kernel ",") && $0 ~ /: installed$/')"
+if [[ -z "$FINAL_EVDI_STATUS" ]]; then
+    echo "EVDI is not reported as installed for kernel $KERNEL_RELEASE." >&2
+    exit 1
+fi
+echo "DKMS: $FINAL_EVDI_STATUS"
+
+if [[ ! -d /sys/module/evdi ]]; then
+    echo "EVDI is no longer loaded." >&2
+    exit 1
+fi
+echo "EVDI module: loaded"
+
+if ! systemctl is-active --quiet displaylink.service; then
+    echo "DisplayLink service is no longer active." >&2
+    systemctl status displaylink.service --no-pager -l || true
+    exit 1
+fi
+echo "DisplayLink service: active"
+
+if AUTOSTART_STATE="$(systemctl is-enabled displaylink.service 2>&1)"; then
+    :
+else
+    case "$AUTOSTART_STATE" in
+        disabled|static|indirect|generated|transient|masked|masked-runtime|linked|linked-runtime|alias|enabled-runtime)
+            ;;
+        *)
+            echo "Could not determine DisplayLink automatic-startup state: $AUTOSTART_STATE" >&2
+            exit 1
+            ;;
+    esac
+fi
+echo "Automatic startup at boot: $AUTOSTART_STATE"
+echo "Test the external display before considering a reboot."
+echo
 
 if ! read -r -p "As a final cleanup step, delete $WORKDIR? Type Y to delete: " CLEANUP_CONFIRM </dev/tty; then
     echo "Could not read cleanup confirmation; build files remain in $WORKDIR." >&2
