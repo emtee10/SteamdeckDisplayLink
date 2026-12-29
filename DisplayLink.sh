@@ -28,6 +28,51 @@ fi
 # Disable SteamOS read-only protections
 echo "=== Disabling SteamOS read-only mode ==="
 sudo steamos-readonly disable
+READONLY_DISABLED=true
+
+# Restore read-only protection on every exit once it has been disabled.
+restore_readonly() {
+    local exit_status=$?
+    trap - EXIT
+
+    if [[ "${READONLY_DISABLED:-false}" == "true" ]]; then
+        set +e
+        echo
+        echo "=== Restoring SteamOS read-only mode ==="
+        if sudo steamos-readonly enable; then
+            READONLY_DISABLED=false
+            verify_readonly
+        else
+            echo "WARNING: Failed to re-enable SteamOS read-only mode." >&2
+        fi
+        set -e
+    fi
+
+    exit "$exit_status"
+}
+
+verify_readonly() {
+    local readonly_status=""
+    local usr_options=""
+
+    readonly_status="$(steamos-readonly status 2>&1)" || readonly_status=""
+    if [[ -n "$readonly_status" ]]; then
+        echo "$readonly_status"
+    fi
+
+    if findmnt -rn -o OPTIONS /usr >/dev/null 2>&1; then
+        usr_options="$(findmnt -rn -o OPTIONS /usr)"
+        if [[ ",$usr_options," == *",ro,"* ]]; then
+            echo "Verified: /usr is mounted read-only."
+            return 0
+        fi
+    fi
+
+    echo "WARNING: Could not verify that /usr is mounted read-only." >&2
+    return 1
+}
+
+trap restore_readonly EXIT
 
 # Initialize Pacman keys
 echo "=== Initializing pacman keys ==="
@@ -167,6 +212,12 @@ if ! systemctl is-active --quiet displaylink.service; then
     systemctl status displaylink.service --no-pager -l || true
     exit 1
 fi
+
+# Restore SteamOS read-only protection
+echo "=== Restoring SteamOS read-only mode ==="
+sudo steamos-readonly enable
+READONLY_DISABLED=false
+verify_readonly
 
 # Completion
 echo
